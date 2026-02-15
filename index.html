@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>한씨 배 두부 이름 정하기</title>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@400;600;700;900&display=swap" rel="stylesheet" />
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #FDF6F0; }
+    @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    @keyframes fadeUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:0.5; } }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useRef } = React;
+
+    const SUPABASE_URL = "https://fqtlyruvoybjerjoyyph.supabase.co";
+    const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZxdGx5cnV2b3liamVyam95eXBoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzEwNzk1ODUsImV4cCI6MjA4NjY1NTU4NX0.v7Pj0TkIggyfW2gdOrWIoS56Q3rWzcXb0jAivtCOTq8";
+
+    const INITIAL_NAMES = [
+      "서연","하윤","지아","수아","다은","채원","지유","하린",
+      "나은","예린","다인","소윤","미래","예은","지민","하은",
+      "수연","아린","지원","유나","세아","나린","소아","예나",
+      "하연","지수","소연","아연","유이","채은","나희","서아"
+    ];
+
+    const ROUND_LABELS = { 32:"32강", 16:"16강", 8:"8강", 4:"준결승", 2:"결승" };
+
+    const HEADERS = {
+      "apikey": SUPABASE_KEY,
+      "Authorization": `Bearer ${SUPABASE_KEY}`,
+      "Content-Type": "application/json",
+      "Prefer": "return=representation",
+    };
+
+    async function sbGet(path) {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1${path}`, { headers: HEADERS });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    }
+    async function sbPost(path, body) {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1${path}`, {
+        method: "POST", headers: HEADERS, body: JSON.stringify(body),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      const t = await res.text(); return t ? JSON.parse(t) : null;
+    }
+    async function sbPatch(path, body) {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1${path}`, {
+        method: "PATCH", headers: HEADERS, body: JSON.stringify(body),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      const t = await res.text(); return t ? JSON.parse(t) : null;
+    }
+
+    function shuffle(arr) {
+      const a = [...arr];
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
+    function makeRoomId() {
+      return Math.random().toString(36).slice(2,8).toUpperCase();
+    }
+    function makeBracket(names) {
+      const s = shuffle(names);
+      const pairs = [];
+      for (let i = 0; i < s.length; i += 2) pairs.push([s[i], s[i+1]]);
+      return pairs;
+    }
+    function buildFinalRanking(champion, allElim) {
+      const rankMap = {2:2,4:3,8:5,16:9,32:17};
+      const byRound = {};
+      allElim.forEach(({name,round}) => { if(!byRound[round]) byRound[round]=[]; byRound[round].push(name); });
+      const ranking = [{rank:1, name:champion}];
+      [2,4,8,16,32].forEach(r => {
+        if(byRound[r]) byRound[r].forEach((n,i) => ranking.push({rank:(rankMap[r]||17)+i, name:n}));
+      });
+      ranking.sort((a,b) => a.rank-b.rank);
+      return ranking.slice(0,10);
+    }
+
+    // ── 스타일 상수 ──
+    const S = {
+      page: {
+        minHeight:"100vh",
+        background:"linear-gradient(160deg,#FDF6F0 0%,#FEF0F5 45%,#F6F0FE 100%)",
+        display:"flex", flexDirection:"column",
+        alignItems:"center", justifyContent:"center",
+        fontFamily:"'Noto Serif KR',Georgia,serif",
+        padding:"24px 16px",
+      },
+      card: {
+        background:"rgba(255,255,255,0.88)",
+        borderRadius:"28px", padding:"40px 32px",
+        boxShadow:"0 8px 48px rgba(220,170,200,0.16)",
+        border:"1.5px solid rgba(255,218,235,0.55)",
+        maxWidth:"460px", width:"100%",
+      },
+      pill: {
+        display:"inline-flex", alignItems:"center", gap:"5px",
+        background:"linear-gradient(135deg,#F4A7C3,#C9A7F4)",
+        color:"white", borderRadius:"50px",
+        padding:"5px 14px", fontSize:"12px", fontWeight:"600",
+      },
+      btn: {
+        background:"linear-gradient(135deg,#F4A7C3,#C9A7F4)",
+        color:"white", border:"none", borderRadius:"50px",
+        padding:"14px 38px", fontSize:"15px", fontWeight:"700",
+        cursor:"pointer", display:"inline-flex", alignItems:"center", gap:"6px",
+        boxShadow:"0 6px 22px rgba(200,150,220,0.3)",
+        fontFamily:"'Noto Serif KR',Georgia,serif",
+      },
+      ghost: {
+        background:"rgba(244,167,195,0.1)", color:"#B07AAA",
+        border:"1.5px solid rgba(244,167,195,0.35)", borderRadius:"50px",
+        padding:"12px 32px", fontSize:"14px", fontWeight:"600",
+        cursor:"pointer", display:"inline-flex", alignItems:"center", gap:"6px",
+        fontFamily:"'Noto Serif KR',Georgia,serif",
+      },
+    };
+
+    // ══════════════════════════════════════════════════════
+    function App() {
+      const [screen, setScreen] = useState("home");
+      const [roomId, setRoomId] = useState("");
+      const [room, setRoom]   = useState(null);
+      const [myVotes, setMyVotes] = useState({});
+      const [copied, setCopied]   = useState(false);
+      const [loading, setLoading] = useState(false);
+      const [error, setError]     = useState("");
+      const [voteCounts, setVoteCounts] = useState({});
+      const [inputId, setInputId] = useState("");
+      const pollRef = useRef(null);
+      const voteRef = useRef(null);
+
+      const currentMatchId = room
+        ? `${room.id}-r${room.round_size}-m${room.match_index}`
+        : null;
+
+      // ── 방 폴링 ──
+      useEffect(() => {
+        if (!room?.id) return;
+        pollRef.current = setInterval(async () => {
+          try {
+            const data = await sbGet(`/rooms?id=eq.${room.id}&select=*`);
+            if (data?.[0]) setRoom(data[0]);
+          } catch(_) {}
+        }, 2000);
+        return () => clearInterval(pollRef.current);
+      }, [room?.id]);
+
+      // ── 투표수 폴링 + 5표시 집계(호스트만) ──
+      useEffect(() => {
+        if (!currentMatchId || !room?.id) return;
+        voteRef.current = setInterval(async () => {
+          try {
+            const data = await sbGet(`/votes?room_id=eq.${room.id}&match_id=eq.${currentMatchId}&select=choice`);
+            if (!data) return;
+            const cnt = data.length;
+            setVoteCounts(p => ({...p, [currentMatchId]: cnt}));
+            if (cnt >= 5 && screen === "host") {
+              clearInterval(voteRef.current);
+              await processVotes(data, room);
+            }
+          } catch(_) {}
+        }, 1500);
+        return () => clearInterval(voteRef.current);
+      }, [currentMatchId, screen, room]);
+
+      // ── 방 만들기 ──
+      async function createRoom() {
+        setLoading(true); setError("");
+        try {
+          const id = makeRoomId();
+          const bracket = makeBracket(INITIAL_NAMES);
+          await sbPost("/rooms", {
+            id, names: INITIAL_NAMES, phase:"playing",
+            round_size:32, bracket, match_index:0,
+            round_winners:[], eliminated:[], final_ranking:null,
+          });
+          const data = await sbGet(`/rooms?id=eq.${id}&select=*`);
+          setRoomId(id); setRoom(data[0]); setScreen("host");
+        } catch(e) { setError("오류: " + e.message); }
+        setLoading(false);
+      }
+
+      // ── 방 참여 ──
+      async function joinRoom() {
+        setLoading(true); setError("");
+        try {
+          const id = inputId.trim().toUpperCase();
+          const data = await sbGet(`/rooms?id=eq.${id}&select=*`);
+          if (!data?.length) { setError("방을 찾을 수 없어요."); setLoading(false); return; }
+          setRoomId(id); setRoom(data[0]); setScreen("voter");
+        } catch(e) { setError("오류: " + e.message); }
+        setLoading(false);
+      }
+
+      // ── 투표 ──
+      async function handleVote(choice) {
+        if (!room || myVotes[currentMatchId]) return;
+        try {
+          await sbPost("/votes", { room_id: room.id, match_id: currentMatchId, choice });
+          setMyVotes(p => ({...p, [currentMatchId]: true}));
+        } catch(e) { setError("투표 실패: " + e.message); }
+      }
+
+      // ── 5표 집계 (호스트) ──
+      async function processVotes(voteData, currentRoom) {
+        const bracket = currentRoom.bracket;
+        const matchIdx = currentRoom.match_index;
+        const pair = bracket[matchIdx];
+        if (!pair) return;
+
+        const left  = voteData.filter(v => v.choice === "left").length;
+        const winner = left >= 3 ? pair[0] : pair[1];
+        const loser  = left >= 3 ? pair[1] : pair[0];
+        const newWinners  = [...(currentRoom.round_winners||[]), winner];
+        const newElim     = [...(currentRoom.eliminated||[]), {name:loser, round:currentRoom.round_size}];
+
+        if (matchIdx + 1 < bracket.length) {
+          await sbPatch(`/rooms?id=eq.${currentRoom.id}`, {
+            match_index: matchIdx+1, round_winners: newWinners, eliminated: newElim,
+          });
+        } else if (newWinners.length === 1) {
+          const finalRanking = buildFinalRanking(newWinners[0], newElim);
+          await sbPatch(`/rooms?id=eq.${currentRoom.id}`, { phase:"result", final_ranking: finalRanking });
+        } else {
+          const nextBracket = makeBracket(newWinners);
+          await sbPatch(`/rooms?id=eq.${currentRoom.id}`, {
+            phase:"roundSummary", round_size: newWinners.length,
+            bracket: nextBracket, match_index:0,
+            round_winners:[], eliminated: newElim,
+          });
+        }
+      }
+
+      async function startNextRound() {
+        await sbPatch(`/rooms?id=eq.${room.id}`, { phase:"playing" });
+      }
+
+      function copyCode() {
+        const url = window.location.href;
+        const text = `🌸 한씨 배 두부 이름 정하기\n\n방 코드: ${roomId}\n\n링크: ${url}\n\n링크 열고 방 코드 입력하면 투표 참여 가능해요!`;
+        navigator.clipboard.writeText(text).then(() => {
+          setCopied(true); setTimeout(() => setCopied(false), 2500);
+        });
+      }
+
+      const voteCount   = voteCounts[currentMatchId] || 0;
+      const alreadyVoted = myVotes[currentMatchId];
+      const pair = room?.bracket?.[room?.match_index];
+      const roundLabel = ROUND_LABELS[room?.round_size] || `${room?.round_size}강`;
+      const progressPct = room?.bracket?.length > 0
+        ? (room.match_index / room.bracket.length) * 100 : 0;
+
+      // ── 에러 박스 ──
+      const ErrorBox = () => error ? (
+        <div style={{
+          background:"rgba(255,80,80,0.07)", border:"1px solid rgba(255,80,80,0.2)",
+          borderRadius:"12px", padding:"12px 16px", marginBottom:"16px",
+          color:"#C05050", fontSize:"13px", textAlign:"center", lineHeight:1.6,
+        }}>{error}</div>
+      ) : null;
+
+      // ── 로딩 스피너 ──
+      const Spinner = ({size=24,color="#C09ABB"}) => (
+        <div style={{
+          width:size, height:size, border:`2.5px solid rgba(200,160,220,0.2)`,
+          borderTop:`2.5px solid ${color}`, borderRadius:"50%",
+          animation:"spin 0.8s linear infinite", flexShrink:0,
+        }} />
+      );
+
+      // ══ 홈 ══════════════════════════════════════════════
+      if (screen === "home") return (
+        <div style={S.page}>
+          <div style={S.card}>
+            <div style={{textAlign:"center", marginBottom:"32px"}}>
+              <div style={{
+                width:"68px", height:"68px", borderRadius:"50%",
+                background:"linear-gradient(135deg,#F9D0E2,#DCC5F5)",
+                display:"flex", alignItems:"center", justifyContent:"center",
+                margin:"0 auto 18px",
+                boxShadow:"0 4px 20px rgba(220,170,220,0.28)",
+              }}>
+                <svg width="30" height="30" viewBox="0 0 24 24" fill="#E8A8D0" stroke="#C07CB0" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
+                </svg>
+              </div>
+              <h1 style={{fontSize:"21px", fontWeight:"700", color:"#7A4F6D", letterSpacing:"1.5px", marginBottom:"8px"}}>
+                한씨 배 두부 이름 정하기
+              </h1>
+              <p style={{color:"#C09ABB", fontSize:"13px", lineHeight:1.7}}>
+                각자의 폰으로 투표해요
+              </p>
+            </div>
+
+            <ErrorBox />
+
+            <div style={{display:"flex", flexDirection:"column", gap:"12px", marginBottom:"28px"}}>
+              <button style={S.btn} onClick={createRoom} disabled={loading}>
+                {loading ? <Spinner size={16} color="white"/> : (
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>
+                  </svg>
+                )}
+                방 만들기 (호스트)
+              </button>
+
+              <div style={{display:"flex", gap:"8px"}}>
+                <input
+                  value={inputId}
+                  onChange={e => setInputId(e.target.value.toUpperCase())}
+                  onKeyDown={e => e.key==="Enter" && joinRoom()}
+                  placeholder="방 코드 입력"
+                  maxLength={6}
+                  style={{
+                    flex:1, padding:"13px 16px",
+                    border:"1.5px solid rgba(244,167,195,0.35)",
+                    borderRadius:"50px", fontSize:"15px", color:"#7A4F6D",
+                    outline:"none", background:"rgba(255,255,255,0.8)",
+                    fontFamily:"'Noto Serif KR',Georgia,serif",
+                    letterSpacing:"3px", textAlign:"center",
+                  }}
+                />
+                <button
+                  style={{...S.btn, padding:"13px 22px", flexShrink:0}}
+                  onClick={joinRoom}
+                  disabled={loading || !inputId.trim()}
+                >
+                  참여
+                </button>
+              </div>
+            </div>
+
+            <p style={{color:"#D0B0C8", fontSize:"12px", textAlign:"center", lineHeight:1.9}}>
+              호스트가 방을 만들고 코드를 공유하면<br/>
+              참여자들이 각자 폰에서 투표해요
+            </p>
+          </div>
+        </div>
+      );
+
+      // ── 로딩 ──
+      if (!room) return (
+        <div style={S.page}>
+          <Spinner size={36} />
+          <p style={{color:"#C09ABB", marginTop:"16px", fontFamily:"'Noto Serif KR',Georgia,serif"}}>불러오는 중...</p>
+        </div>
+      );
+
+      // ══ 라운드 요약 (호스트) ════════════════════════════
+      if (room.phase === "roundSummary" && screen === "host") {
+        const prevSize = room.round_size * 2;
+        const prevLabel = ROUND_LABELS[prevSize] || `${prevSize}강`;
+        const nextLabel = ROUND_LABELS[room.round_size] || `${room.round_size}강`;
+        const survivors = room.bracket ? room.bracket.flat() : [];
+        return (
+          <div style={S.page}>
+            <div style={{...S.card, maxWidth:"500px"}}>
+              <div style={{textAlign:"center", marginBottom:"24px"}}>
+                <span style={S.pill}>✦ {prevLabel} 완료</span>
+                <h2 style={{fontSize:"20px", fontWeight:"700", color:"#7A4F6D", margin:"16px 0 6px", letterSpacing:"0.8px"}}>
+                  {nextLabel} 진출 이름
+                </h2>
+                <p style={{color:"#C09ABB", fontSize:"13px"}}>{survivors.length}개의 이름이 살아남았어요</p>
+              </div>
+              <div style={{
+                display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(76px,1fr))",
+                gap:"10px", marginBottom:"28px",
+              }}>
+                {survivors.map((name,i) => (
+                  <div key={i} style={{
+                    background:"linear-gradient(135deg,rgba(249,208,226,0.3),rgba(220,197,245,0.3))",
+                    border:"1.5px solid rgba(244,167,195,0.3)",
+                    borderRadius:"14px", padding:"14px 8px",
+                    textAlign:"center", fontSize:"18px", fontWeight:"700", color:"#7A4F6D",
+                  }}>{name}</div>
+                ))}
+              </div>
+              <div style={{textAlign:"center"}}>
+                <button style={S.btn} onClick={startNextRound}>
+                  {nextLabel} 시작하기 →
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      // ══ 투표자 대기 ═════════════════════════════════════
+      if (room.phase === "roundSummary" && screen === "voter") return (
+        <div style={S.page}>
+          <div style={{...S.card, textAlign:"center"}}>
+            <Spinner size={36} color="#C09ABB" />
+            <h2 style={{fontSize:"18px", fontWeight:"700", color:"#7A4F6D", margin:"20px 0 8px"}}>잠시 기다려주세요</h2>
+            <p style={{color:"#C09ABB", fontSize:"14px"}}>호스트가 다음 라운드를 준비 중이에요</p>
+          </div>
+        </div>
+      );
+
+      // ══ 최종 결과 ═══════════════════════════════════════
+      if (room.phase === "result") {
+        const ranking = room.final_ranking || [];
+        const bgList = [
+          "linear-gradient(135deg,#FDF0F5,#F5E8FD)",
+          "linear-gradient(135deg,#F5F0FD,#EDE8FD)",
+          "linear-gradient(135deg,#FDF5F0,#FDF0E8)",
+          "#FDFAF8","#F8FDF8","#FDFDF8","#F8F8FD","#FDF8FC","#F8FCFD","#FCFDF8",
+        ];
+        return (
+          <div style={S.page}>
+            <div style={{...S.card, maxWidth:"480px"}}>
+              <div style={{textAlign:"center", marginBottom:"26px"}}>
+                <div style={{
+                  width:"62px", height:"62px", borderRadius:"50%",
+                  background:"linear-gradient(135deg,#F9D0E2,#DCC5F5)",
+                  display:"flex", alignItems:"center", justifyContent:"center",
+                  margin:"0 auto 14px",
+                  boxShadow:"0 4px 18px rgba(220,170,220,0.28)",
+                }}>
+                  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#C07CB0" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                    <polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/>
+                    <line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>
+                  </svg>
+                </div>
+                <h2 style={{fontSize:"21px", fontWeight:"700", color:"#7A4F6D", marginBottom:"5px", letterSpacing:"1px"}}>최종 순위</h2>
+                <p style={{color:"#C09ABB", fontSize:"13px"}}>두부의 이름 후보 Top 10</p>
+              </div>
+              <div style={{marginBottom:"22px"}}>
+                {ranking.map((item,idx) => (
+                  <div key={idx} style={{
+                    display:"flex", alignItems:"center",
+                    background: bgList[idx]||"#FAFAFA",
+                    borderRadius:"16px",
+                    padding: idx===0 ? "16px 20px" : "11px 18px",
+                    marginBottom:"8px",
+                    border: idx===0 ? "1.5px solid rgba(244,167,195,0.45)"
+                          : idx<3  ? "1px solid rgba(220,200,235,0.4)"
+                          : "1px solid rgba(230,220,235,0.25)",
+                    boxShadow: idx===0 ? "0 4px 18px rgba(220,170,200,0.16)" : "none",
+                  }}>
+                    <div style={{
+                      width:"30px", height:"30px", borderRadius:"50%",
+                      background: idx===0 ? "linear-gradient(135deg,#F4A7C3,#C9A7F4)"
+                                : idx===1 ? "linear-gradient(135deg,#C8C8DE,#A8A8D0)"
+                                : idx===2 ? "linear-gradient(135deg,#E8C8A8,#D0AA88)"
+                                : "rgba(220,200,230,0.28)",
+                      display:"flex", alignItems:"center", justifyContent:"center",
+                      marginRight:"14px", flexShrink:0,
+                      fontSize:"12px", fontWeight:"700",
+                      color: idx<3 ? "white" : "#A088A8",
+                    }}>
+                      {idx===0 ? "✦" : item.rank}
+                    </div>
+                    <span style={{
+                      fontSize: idx===0?"22px":idx<3?"19px":"16px",
+                      fontWeight: idx<3?"700":"600",
+                      color: idx===0?"#7A3F68":"#6A5070",
+                      flex:1, letterSpacing:"0.5px",
+                    }}>{item.name}</span>
+                    {idx===0 && <span style={S.pill}>♡ 1위</span>}
+                  </div>
+                ))}
+              </div>
+              {screen==="host" && (
+                <div style={{textAlign:"center"}}>
+                  <button style={S.ghost}
+                    onClick={() => { setScreen("home"); setRoom(null); setRoomId(""); setMyVotes({}); }}>
+                    ↺ 처음으로
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      }
+
+      // ══ 대결 화면 ════════════════════════════════════════
+      return (
+        <div style={S.page}>
+          <div style={{maxWidth:"480px", width:"100%"}}>
+
+            {/* 헤더 */}
+            <div style={{display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:"14px", padding:"0 4px"}}>
+              <span style={S.pill}>♡ {roundLabel}</span>
+              <div style={{display:"flex", alignItems:"center", gap:"10px"}}>
+                {screen==="host" && (
+                  <button
+                    onClick={copyCode}
+                    style={{
+                      ...S.ghost, padding:"6px 14px", fontSize:"12px",
+                      background: copied ? "rgba(100,200,140,0.12)" : "rgba(244,167,195,0.1)",
+                      borderColor: copied ? "rgba(100,200,140,0.4)" : "rgba(244,167,195,0.35)",
+                      color: copied ? "#4A9A6A" : "#B07AAA",
+                    }}
+                  >
+                    {copied ? "✓ 복사됨" : `코드: ${roomId}`}
+                  </button>
+                )}
+                <span style={{color:"#C09ABB", fontSize:"12px"}}>
+                  {(room.match_index||0)+1} / {room.bracket?.length||0}
+                </span>
+              </div>
+            </div>
+
+            {/* 진행바 */}
+            <div style={{height:"4px", background:"rgba(220,180,220,0.18)", borderRadius:"4px", marginBottom:"18px", overflow:"hidden"}}>
+              <div style={{
+                width:`${progressPct}%`, height:"100%",
+                background:"linear-gradient(90deg,#F4A7C3,#C9A7F4)",
+                borderRadius:"4px", transition:"width 0.5s ease",
+              }}/>
+            </div>
+
+            {/* 메인 카드 */}
+            <div style={{...S.card, padding:"30px 26px"}}>
+
+              {/* 투표수 */}
+              <div style={{display:"flex", alignItems:"center", justifyContent:"center", gap:"8px", marginBottom:"20px"}}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#C09ABB" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>
+                  <path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+                </svg>
+                <span style={{color:"#C09ABB", fontSize:"13px"}}>{voteCount} / 5 투표 완료</span>
+              </div>
+
+              {pair ? (<>
+                <p style={{textAlign:"center", color:"#C09ABB", fontSize:"13px", marginBottom:"24px", letterSpacing:"0.5px"}}>
+                  {screen==="voter"
+                    ? alreadyVoted ? "투표 완료! 결과를 기다리는 중..." : "더 마음에 드는 이름을 선택해 주세요"
+                    : "참여자들이 투표 중이에요"}
+                </p>
+
+                <div style={{display:"flex", gap:"14px", marginBottom:"24px"}}>
+                  {[0,1].map(side => {
+                    const name = pair[side];
+                    const disabled = screen==="host" || alreadyVoted;
+                    return (
+                      <button
+                        key={side}
+                        onClick={() => !disabled && handleVote(side===0?"left":"right")}
+                        disabled={disabled}
+                        style={{
+                          flex:1,
+                          background: side===0
+                            ? "linear-gradient(145deg,rgba(249,208,226,0.28),rgba(244,167,195,0.10))"
+                            : "linear-gradient(145deg,rgba(220,197,245,0.28),rgba(201,167,244,0.10))",
+                          border: side===0
+                            ? "1.5px solid rgba(244,167,195,0.32)"
+                            : "1.5px solid rgba(201,167,244,0.32)",
+                          borderRadius:"20px", padding:"32px 14px",
+                          cursor: disabled?"default":"pointer",
+                          opacity: alreadyVoted ? 0.7 : 1,
+                          transition:"all 0.2s ease",
+                          fontFamily:"'Noto Serif KR',Georgia,serif",
+                        }}
+                        onMouseOver={e => { if(!disabled){ e.currentTarget.style.transform="translateY(-4px)"; e.currentTarget.style.boxShadow="0 8px 26px rgba(200,150,220,0.2)"; }}}
+                        onMouseOut={e => { if(!disabled){ e.currentTarget.style.transform="translateY(0)"; e.currentTarget.style.boxShadow="none"; }}}
+                      >
+                        <div style={{
+                          fontSize:"34px", fontWeight:"800", letterSpacing:"1px",
+                          color: side===0?"#C07CB0":"#9070C8",
+                        }}>{name}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* 하트 투표 현황 */}
+                <div style={{display:"flex", justifyContent:"center", gap:"9px"}}>
+                  {[...Array(5)].map((_,i) => {
+                    const voted = i < voteCount;
+                    return (
+                      <div key={i} style={{
+                        width:"32px", height:"32px", borderRadius:"50%",
+                        background: voted?"linear-gradient(135deg,#F4A7C3,#C9A7F4)":"rgba(220,200,230,0.18)",
+                        border: voted?"none":"1.5px solid rgba(220,185,225,0.28)",
+                        display:"flex", alignItems:"center", justifyContent:"center",
+                        transition:"all 0.3s ease",
+                        boxShadow: voted?"0 3px 10px rgba(200,150,220,0.22)":"none",
+                      }}>
+                        <svg width="13" height="13" viewBox="0 0 24 24"
+                          fill={voted?"white":"none"}
+                          stroke={voted?"white":"rgba(200,170,215,0.45)"}
+                          strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
+                        </svg>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>) : (
+                <div style={{textAlign:"center", padding:"20px"}}>
+                  <Spinner size={28} />
+                </div>
+              )}
+            </div>
+
+            {/* 안내 */}
+            {screen==="host" && (
+              <div style={{
+                marginTop:"16px", padding:"14px 20px",
+                background:"rgba(255,255,255,0.6)", borderRadius:"16px",
+                border:"1px solid rgba(244,167,195,0.2)", textAlign:"center",
+              }}>
+                <p style={{color:"#C09ABB", fontSize:"12.5px", lineHeight:1.8, fontFamily:"'Noto Serif KR',Georgia,serif"}}>
+                  코드 버튼을 눌러 카카오톡으로 공유하세요<br/>
+                  5명이 모두 투표하면 자동으로 다음 경기로 넘어가요
+                </p>
+              </div>
+            )}
+            {screen==="voter" && alreadyVoted && (
+              <div style={{
+                marginTop:"16px", padding:"14px 20px",
+                background:"rgba(255,255,255,0.7)", borderRadius:"16px",
+                border:"1px solid rgba(244,167,195,0.25)", textAlign:"center",
+                animation:"fadeUp 0.3s ease",
+              }}>
+                <p style={{color:"#C09ABB", fontSize:"13px", fontFamily:"'Noto Serif KR',Georgia,serif"}}>
+                  ♡ 투표 완료! 다른 분들을 기다리는 중...
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+  </script>
+</body>
+</html>
